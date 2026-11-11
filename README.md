@@ -3,7 +3,7 @@
 [![Node.js](https://img.shields.io/badge/Node.js-22%2B-339933?logo=node.js&logoColor=white)](https://nodejs.org/)
 [![Express](https://img.shields.io/badge/Express-5.x-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![Firebase](https://img.shields.io/badge/Firebase-Admin%20v14%20%7C%20Auth%20v11-FFCA28?logo=firebase&logoColor=black)](https://firebase.google.com/)
-[![License](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 [![Architecture](https://img.shields.io/badge/Architecture-Multi--Provider%20AI-6366f1)](#multi-provider-ai-architecture)
 
 > **Vixy AI** is an enterprise-grade, multi-provider AI workspace that unifies frontier language models, real-time grounded web search, structured document generation, interactive downloadable file artifacts, persistent project workspaces, and reusable markdown skills into a cohesive, high-performance interface.
@@ -551,7 +551,7 @@ npm run eval:context
 
 ## License
 
-This project is licensed under the [MIT License](LICENSE).
+This project is licensed under the [Apache License 2.0](LICENSE).
 
 ---
 
