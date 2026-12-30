@@ -1,7 +1,8 @@
 name: Vixy reference refresh
 on:
   schedule:
-    - cron: '37 20 * * *'
+    # Historical articles. Allow publishers a full week between scheduled reads.
+    - cron: '37 20 * * 0'
   workflow_dispatch:
   push:
     branches: [main]
@@ -27,11 +28,21 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/crawler
+      - name: Check worker configuration
+        run: |
+          python3 -I - <<'PY'
+          import runpy
+          worker = runpy.run_path('.github/crawler/references.py')
+          assert sorted(map(len, worker['PAGES'].values())) == [1, 3]
+          assert worker['FORBIDDEN'].search('noindex')
+          assert not worker['FORBIDDEN'].search('max-snippet:-1')
+          PY
       - id: collect
+        if: github.event_name != 'push'
         run: python3 -I .github/crawler/references.py
   report:
     needs: collect
-    if: always() && needs.collect.result != 'skipped'
+    if: always() && github.event_name != 'push' && needs.collect.result != 'skipped'
     name: 'Coverage ${{ needs.collect.outputs.summary }}'
     runs-on: ubuntu-24.04
     timeout-minutes: 1
