@@ -114,7 +114,7 @@ flowchart TD
 
 ## Web Search Engine Deep Dive
 
-Vixy's Web Search Engine is an integrated research system designed to provide verified, grounded, and up-to-the-minute information while preventing hallucinations. Rather than depending on a single opaque API, Vixy orchestrates a resilient multi-source pipeline.
+Vixy has a [standalone web crawler, hybrid index and AI search tool](WEB-SEARCH-WORKFLOW.md). Run `npm run search:index` for a local snapshot. On Vercel, apply the search migration and configure `CRON_SECRET` for daily PostgreSQL updates. Agents can search it offline using `vixy_search` or use the authenticated `POST /api/ai/search` route. Chat also uses live providers for fresh information, specialist sources and gaps in the index.
 
 ### Multi-Source Retrieval Pipeline
 
@@ -370,11 +370,66 @@ Vixy bridges proprietary and open-weight model providers through a unified strea
 | **Anthropic** | Claude 3.7 Sonnet, Claude 3.5 Haiku | Direct REST / Streaming |
 | **OpenAI** | GPT-4o, GPT-4o-mini, o1, o3-mini | Direct REST / Streaming |
 | **Groq** | Llama 3.3 70B Versatile, Mixtral | High-Speed Inference Engine |
+| **DeepSeek** | V4.1 Flash (text and images), V4 Pro (text) | Direct API, streaming and project tools |
 | **Cerebras** | Llama 3.3 70B, Llama 3.1 8B | Wafer-Scale Ultra-Low Latency |
-| **Together AI** | DeepSeek R1, Llama 3.3 | Distributed Open Source |
+| **Together AI** | Kimi K3, Qwen 3.5 9B | Hosted inference |
 | **Mistral AI** | Mistral Large, Codestral | Native Mistral API |
-| **OpenRouter** | Multi-Provider Aggregated Routing | Unified Gateway |
+| **OpenRouter** | DeepSeek V3.2, R1 0528 and other providers | Unified Gateway |
 | **Hugging Face**| FLUX.1, Stable Diffusion XL | Authenticated Owner Image Gen |
+
+#### Local-first Vixy Auto
+
+Run `npm start` and choose **Vixy Auto**. The server discovers installed weights in the directory below. Opening chat with Auto selected or using local-only mode requests a background preload of one local model. With an embedded CPU model the cluster uses one Node worker to keep a single inference slot. Set `VIXY_AUTO_LOCAL=0` to restore hosted-only Auto and the usual cluster size. Manual model selections keep their own routes.
+
+- Exact greetings, acknowledgements and simple integer calculations use built-in replies. Short text tasks in English or Indonesian can use llama.cpp. The DeepSeek profile has limited Indonesian support and prioritizes text transformations.
+- Preloading starts after authentication, sends no prompt and requires available memory of at least the GGUF file size plus 1 GiB. A message sent during startup waits on the same worker. Set `VIXY_LOCAL_PREWARM=0` to load on demand. Preloading never calls the self-hosted service or a cloud model. The CPU worker releases the model after 60 seconds of inactivity. Set `VIXY_LOCAL_IDLE_MS` between 10000 and 600000 to adjust this interval.
+- Auto keeps an installed model warm across requests. When the one-minute load average reaches the available CPU count, a new worker prefers Qwen3 0.6B if installed. An explicit `VIXY_AUTO_MODEL` always wins. A new worker uses up to three threads under normal load. When busy it uses one thread on machines with at most four logical CPUs and two on larger machines.
+- Auto allows 20 seconds for a cold embedded worker to become healthy and 15 seconds for the first visible token. A warm worker or self-hosted endpoint gets the first-token budget only. Under CPU pressure, an embedded worker with no ready free fallback gets up to 35 seconds per stage. Repeated notifications cannot extend the deadlines. The overall inference deadline stays at 120 seconds.
+- Auto can send the prompt and history to included cloud models for tasks requiring tools, web research, files, projects, skills, higher reasoning effort or more context. The same applies when local inference is unavailable, busy or times out before the first token. A cancelled or partially streamed answer never switches providers. `AI_FREE_FALLBACK=false` disables switching after a local attempt and the additional cloud attempt. For a guarantee of no hosted inference use `npm run start:local`.
+- Local replies keep normal account limits and chat history. They skip remote memory extraction. With a configured Gemini key, automatic titles send up to 500 characters of the first message to `gemini-3.5-flash-lite`, including for device-assisted Auto. Set `AUTO_TITLE_REMOTE=false` to keep titles local. Strict local mode, missing keys and provider outages use local topic extraction.
+- A Vercel deployment cannot use the laptop socket. For self-hosted inference, configure `VIXY_INFERENCE_ORIGIN` with a trusted HTTPS origin, `VIXY_INFERENCE_TOKEN` with its server-only bearer token and `VIXY_AUTO_MODEL` with the matching alias. The service must accept OpenAI-compatible streaming chat completions at `/v1/chat/completions`. Redirects are rejected. Never expose an unauthenticated llama.cpp port. Without this service a Vercel deployment uses the built-in replies and included providers.
+
+Keep GGUF files outside the repo alongside the existing runtime. Use `VIXY_AUTO_MODEL` to select an installed alias. Run `npm run benchmark:local` for a serial comparison of installed models with six synthetic prompts, first-token latency and peak child RSS on Linux. This benchmark prints replies for manual quality review and never calls a hosted provider.
+
+Use `VIXY_AUTO_MODEL=qwen2.5-1.5b node benchmarks/autoStart.js 5` to measure five fresh Auto workers. Each worker translates two short prompts with hosted fallback disabled and reports load time, first token and completion time. See the [local and Preview benchmark results](benchmarks/phase15-title-latency.md) for the comparison and limits.
+
+| Auto alias | Download | SHA-256 |
+| --- | --- | --- |
+| `qwen3-0.6b` | [Qwen3-0.6B-Q8_0.gguf](https://huggingface.co/Qwen/Qwen3-0.6B-GGUF/blob/23749fefcc72300e3a2ad315e1317431b06b590a/Qwen3-0.6B-Q8_0.gguf) | `9465e63a22add5354d9bb4b99e90117043c7124007664907259bd16d043bb031` |
+| `qwen2.5-1.5b` | [qwen2.5-1.5b-instruct-q4_k_m.gguf](https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/blob/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf) | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e` |
+
+#### DeepSeek on the local CPU (Linux x86-64)
+
+Run `npm run chat:local -- "Berapa 7 + 5?"` for a single terminal response. This command skips dotenv, accounts, the database, and web tools. The shell may save the question in its history.
+
+Run `npm run start:local` to use the Vixy chat interface at <http://127.0.0.1:3001/chat>. Sign in normally. This separate single-process server binds only to loopback. Set `VIXY_LOCAL_PORT` to change its port. Stop it with Ctrl+C. Use the standard `npm start` for hybrid routing.
+
+- Local mode overrides stored model choices, including Auto. Both chat endpoints use a private Unix socket to a local llama.cpp process. Missing weights, a busy CPU worker or a failed generation produce a local error. There is no hosted model fallback.
+- Text chat uses only the latest complete turns that fit. The current message can contain up to 2,400 UTF-8 bytes. The runtime uses a 3,072-token context and up to 512 output tokens. It loads on demand, processes one request at a time and exits after 60 idle seconds.
+- Local chats cost zero Vixy credits. Existing account limits, authentication, session storage and diagnostics still apply to the web app, including remote services configured in `.env`. Use terminal chat when you need inference without those services. Search, attachments, project tools, hosted titles and memory jobs are disabled during local chat.
+- Keep the weights and runtime outside the repository. This mode is unavailable on Vercel.
+
+The default model directory is `~/.local/share/vixy-ai/deepseek`. Override it with `VIXY_LOCAL_MODEL_DIR`. Use the following files in that directory.
+
+| File | Tested source | SHA-256 |
+| --- | --- | --- |
+| `runtime/llama-server` and libraries alongside it | [llama.cpp b13697](https://github.com/ggml-org/llama.cpp/releases/tag/b13697), extracted from `llama-b13697-bin-ubuntu-x64.tar.gz` | Archive `0a003110108881ed9771c92b7097bc9ecb8320cfe6b34f4eeff1d276a5d1f050` |
+| `DeepSeek-R1-Distill-Qwen-1.5B-Q4_K_M.gguf` | [Community GGUF by bartowski](https://huggingface.co/bartowski/DeepSeek-R1-Distill-Qwen-1.5B-GGUF/tree/9cc28b17e86fa2415fcb070f8ee5ec27c965aa61) of [DeepSeek R1 Distill Qwen 1.5B](https://huggingface.co/deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B) | `1741e5b2d062b07acf048bf0d2c514dadf2a48f94e2b4aa0cfe069af3838ee2f` |
+
+Verify the local runtime and Vixy streaming controller with `VIXY_TEST_LOCAL_MODEL=1 node --test tests/localDeepSeek.test.js`. The test uses a temporary in-memory database, a billing fixture and a synthetic question.
+
+#### DeepSeek open weights on hosted providers
+
+Choose a model under **Paid models**. DeepSeek publishes the weights linked below. Vixy uses hosted inference and charges credits. Vixy Auto excludes all four routes.
+
+| Official weights | Saved Vixy ID | Provider and API model | Input | Base credits |
+| --- | --- | --- | --- | ---: |
+| [V4.1 Flash 1214](https://huggingface.co/deepseek-ai/DeepSeek-V4.1-Flash-1214) | `deepseek-flash` | DeepSeek · `deepseek-flash` | Text and images | 2 |
+| [V4 Pro 0813](https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro-0813) | `deepseek-v4-pro` | DeepSeek · `deepseek-v4-pro` | Text | 4 |
+| [V3.2](https://huggingface.co/deepseek-ai/DeepSeek-V3.2) | `deepseek-v3` | [OpenRouter](https://openrouter.ai/deepseek/deepseek-v3.2) · `deepseek/deepseek-v3.2` | Text | 2 |
+| [R1 0528](https://huggingface.co/deepseek-ai/DeepSeek-R1-0528) | `deepseek-r1` | [OpenRouter](https://openrouter.ai/deepseek/deepseek-r1-0528) · `deepseek/deepseek-r1-0528` | Text | 4 |
+
+The [direct API](https://api-docs.deepseek.com/quick_start/pricing/) uses rolling aliases. Its two checkpoint links reflect the releases listed on 24 December 2026 UTC. Use `DEEPSEEK_API_KEYS` for the direct API and `OPENROUTER_API_KEY` for V3.2 and R1 0528. Existing saved selections continue to work. High costs 3× the base rate and Max costs 5× where supported.
 
 - **Automatic Failover & Cooldowns**: If a provider triggers rate limits (`429`) or temporary outages (`503`), the key enters a shared cooldown in Redis, and the request transparently reroutes to the next provider in `AI_FALLBACK_PROVIDER_ORDER`.
 - **Token Budget Packing**: Context manager bounds conversation history to the model's token limits, generating rolling background summaries for deep sessions.
@@ -490,6 +545,7 @@ Access the application in your browser at `http://localhost:3000`.
 | `OPENAI_API_KEY` | OpenAI API key for GPT-4o / o1 / o3-mini | — |
 | `ANTHROPIC_API_KEY` | Anthropic API key for Claude 3.7 / 3.5 | — |
 | `GROQ_API_KEYS` | Groq key pool for high-speed open-source models | — |
+| `DEEPSEEK_API_KEYS` | Comma-separated server-side DeepSeek keys. A single key can also use `DEEPSEEK_API_KEY`. | — |
 | `TOGETHER_API_KEY` | Together AI API key | — |
 | `CEREBRAS_API_KEY` | Cerebras key for high-throughput Llama models | — |
 | `MISTRAL_API_KEY` | Mistral AI API key | — |
