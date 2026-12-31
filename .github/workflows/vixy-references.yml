@@ -8,16 +8,43 @@ on:
     branches: [main]
     paths:
       - '.github/crawler/references.py'
+      - 'tests/reference_worker_test.py'
       - '.github/workflows/vixy-references.yml'
 permissions: {}
 concurrency:
   group: vixy-references
   cancel-in-progress: false
 jobs:
-  collect:
+  contract:
     if: github.repository == 'v1ckyfrfr/vixy' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 4
+    timeout-minutes: 2
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/crawler/references.py
+            /tests/reference_worker_test.py
+      - name: Exercise the checked-out worker offline
+        run: python3 -I tests/reference_worker_test.py
+      - name: Check worker configuration
+        run: |
+          python3 -I - <<'PY'
+          import runpy
+          worker = runpy.run_path('.github/crawler/references.py')
+          assert sorted(map(len, worker['PAGES'].values())) == [1, 3]
+          assert worker['FORBIDDEN'].search('noindex')
+          assert not worker['FORBIDDEN'].search('max-snippet:-1')
+          PY
+  collect:
+    needs: contract
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
     permissions:
       contents: read
       id-token: write
@@ -28,21 +55,11 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/crawler
-      - name: Check worker configuration
-        run: |
-          python3 -I - <<'PY'
-          import runpy
-          worker = runpy.run_path('.github/crawler/references.py')
-          assert sorted(map(len, worker['PAGES'].values())) == [1, 3]
-          assert worker['FORBIDDEN'].search('noindex')
-          assert not worker['FORBIDDEN'].search('max-snippet:-1')
-          PY
       - id: collect
-        if: github.event_name != 'push'
         run: python3 -I .github/crawler/references.py
   report:
     needs: collect
-    if: always() && github.event_name != 'push' && needs.collect.result != 'skipped'
+    if: always() && github.event_name == 'schedule' && needs.collect.result != 'skipped'
     name: 'Coverage ${{ needs.collect.outputs.summary }}'
     runs-on: ubuntu-24.04
     timeout-minutes: 1
