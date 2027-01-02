@@ -62,7 +62,7 @@ echo '{"query":"energi surya","mode":"hybrid","limit":3}' | node scripts/search.
 
 Indexing contacts publishers. Once built, the local index can answer queries offline without a provider key. The snapshot lives in `data/search/index.json`. A semantic search also needs the local embedding asset in `resources/search/`.
 
-The Node tool is named `vixy_search`. The workspace exposes the same query through **`POST /api/ai/search`** for authenticated users. Use the application's session and CSRF headers or a verified Firebase bearer token. A public developer API is still pending.
+The Node tool is named `vixy_search`. The workspace exposes the same query through **`POST /api/ai/search`** for authenticated users. Use the application's session and CSRF headers or a verified Firebase bearer token. A separate [developer search API](docs/search-api.md) is available for private testing at `POST /api/v1/search`. It is disabled by default and accepts only pre-issued search keys.
 
 | Field | Accepted values |
 | --- | --- |
@@ -167,11 +167,21 @@ Run these commands from a full workspace checkout. The search benchmarks need a 
 | --- | --- |
 | `npm test` | Application regression tests |
 | `npm run benchmark` | Offline checks for search, routing, context, documents, and responses |
+| `npm run benchmark:documents` | Offline Document Engine checks, including tool selection, structure, evidence, persistence, concurrent requests, and PDF/DOCX export. Writes `test-results/benchmark-documents.json` and a simulated report in `test-results/document-engine/` |
+| `npm run benchmark:documents:ui` | Rebuild the frontend and check document generation, progress and cancellation on desktop and mobile using local simulated streams |
 | `npm run benchmark:quality` | Publisher and title relevance, negative controls, and local coverage |
+| `npm run benchmark:search-api` | Local HTTP contract, relevance and three 32-request waves with disposable search keys |
+| `npm run benchmark:search-api -- --compare-passages` | Compare five targeted queries with and without deeper passages from the same snapshot |
 | `npm run benchmark:cold -- --burst` | First search burst with 32 readers in a fresh Node process |
 | `npm run benchmark:concurrent -- --pressure --repeat` | Latency, errors, and repeated queries under CPU contention |
 | `npm run benchmark:complex:web` | Live evidence coverage and citation checks |
 | `npm run benchmark:complex:web -- --investigation` | Per-event corroboration and publisher diversity |
+
+### Reviewing generated documents
+
+Run `npm run benchmark:documents` and open `Arunika.html`, `Arunika.docx` and `Arunika.pdf` in `test-results/document-engine/`. Compare the title, five sections, branch figures and action list across formats. The test uses a fictional Indonesian brief, simulated model responses and an isolated SQLite database. Its timings cover local processing and export. Assess provider latency and writing quality separately.
+
+Run `npm run benchmark:documents:ui` with Chromium installed to check the layout and generation controls on desktop and mobile. The suite saves snapshots of the writing stage in the same directory.
 
 ### Phase 1.8 Preview snapshot
 
@@ -188,6 +198,6 @@ The first burst still exceeded the one-second target. IESR returned HTTP 403 and
 
 ## License
 
-Copyright 2026 Vicky ([@v1ckyfrfr](https://github.com/v1ckyfrfr)) / Vixy AI.
+Copyright 2027 Vicky ([@v1ckyfrfr](https://github.com/v1ckyfrfr)) / Vixy AI.
 
 Vixy AI is licensed under the [Apache License, Version 2.0](LICENSE) (`Apache-2.0`). Third-party libraries, model weights, and datasets retain their own licenses. The workspace's multilingual search model carries a separate MIT notice in `resources/search/NOTICE.txt`.
